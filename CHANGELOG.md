@@ -1,3 +1,12 @@
+# Version 1.3.6
+2026-12-10
+
+- Notify the contact when aborting a SAS-based trust establishment protocol.
+- Add a new sync atom in preparation for threads in Olvid.
+- Add 2 new capabilities in preparation for livekit video calls.
+- Check the "typ" header of Keycloak signed JWT (present since the Olvid Keycloak plugin 4.8.1).
+- Support for resuming an Olvid web session through a dedicated protocol.
+
 # Version 1.3.5
 2026-11-24
 

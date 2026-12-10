@@ -27,8 +27,10 @@ import io.olvid.engine.datatypes.containers.ProtocolReceivedServerResponse
 
 
 interface ProtocolDelegate {
+    // synchronously deletes a protocol instance (and its linked parent/child instances) without
+    // notifying anyone: only call it from the protocol step thread
     @Throws(Exception::class)
-    fun abortProtocol(session: Session, protocolInstanceUid: UID?, ownedIdentity: Identity?)
+    fun deleteProtocolInstance(session: Session, protocolInstanceUid: UID?, ownedIdentity: Identity?)
 
     @Throws(Exception::class)
     fun process(session: Session, message: ProtocolReceivedMessage?)

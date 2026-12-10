@@ -25,10 +25,12 @@ import io.olvid.engine.datatypes.Identity
 import io.olvid.engine.datatypes.OperationQueue
 import io.olvid.engine.datatypes.PriorityOperation
 import io.olvid.engine.datatypes.UID
+import io.olvid.engine.datatypes.containers.ReceptionChannelInfo
 import io.olvid.engine.protocol.databases.LinkBetweenProtocolInstances
 import io.olvid.engine.protocol.databases.ProtocolInstance
 import io.olvid.engine.protocol.databases.ReceivedMessage
 import io.olvid.engine.protocol.datatypes.GenericProtocolMessageToSend
+import io.olvid.engine.protocol.datatypes.ProtocolManagerSession
 import io.olvid.engine.protocol.datatypes.ProtocolManagerSessionFactory
 import java.sql.SQLException
 
@@ -37,6 +39,7 @@ class ProtocolOperation(
     internal val protocolManagerSessionFactory: ProtocolManagerSessionFactory,
     @JvmField val receivedMessageUid: UID?,
     @JvmField val protocolId: Int,
+    @JvmField val urgent: Boolean,
     internal val failedAttempts: Int,
     internal val prng: PRNGService,
     internal val jsonObjectMapper: ObjectMapper,
@@ -58,11 +61,13 @@ class ProtocolOperation(
     }
 
     override fun getPriority(): Long {
-        // failed ProtocolOperation go to the back of the queue,
-        // we add the creationTimestamp to preserve some kind of FIFO for same priority protocols
-        return (failedAttempts.toLong()) shl (60 +  // max failedAttempts is 5, so it fits on 3 bits
-                ConcreteProtocol.getProtocolPriority(protocolId)).toInt() shl (50 +  // priority fits on 10 bits
-                creationTime).toInt() // currentTimeMillis() should fit on 50 bits for quite some time
+        // smallest value first. Failed ProtocolOperation go to the back of the queue, then urgent ones
+        // (a user is waiting) go before all others, whatever their protocol.
+        // We add the creationTimestamp to preserve some kind of FIFO for same priority protocols
+        return (failedAttempts.toLong() shl 60) + // max failedAttempts is 5, so it fits on 3 bits
+                ((if (urgent) 0L else 1L) shl 59) +
+                (ConcreteProtocol.getProtocolPriority(protocolId) shl 49) + // priority fits on 10 bits
+                creationTime // currentTimeMillis() should fit on 49 bits for quite some time
     }
 
     override fun doCancel() {
@@ -86,6 +91,11 @@ class ProtocolOperation(
                     this.protocolOwnedIdentity = message.toIdentity
 
                     protocolManagerSession.session.startTransaction()
+
+                    if (message.protocolMessageId == ConcreteProtocol.GENERIC_ABORT_MESSAGE_ID) {
+                        finished = executeGenericAbort(protocolManagerSession, message)
+                        return
+                    }
 
                     var protocolInstance: ProtocolInstance? = null
                     var protocolInstanceNeedsToBeInserted = false
@@ -254,7 +264,54 @@ class ProtocolOperation(
         }
     }
 
+    // returns true if the abort was processed and the transaction should be committed
+    @Throws(Exception::class)
+    private fun executeGenericAbort(protocolManagerSession: ProtocolManagerSession, message: ReceivedMessage): Boolean {
+        // a generic abort is only ever created locally, by ProtocolManager.requestProtocolAbort. A remote
+        // party chooses the protocolMessageId of the messages it sends: never let it abort a protocol instance
+        if (message.receptionChannelInfo.channelType != ReceptionChannelInfo.LOCAL_TYPE) {
+            Logger.w("Received a generic abort message on a non-local channel, discarding it")
+            cancel(RFC_UNABLE_TO_RECONSTRUCT_MESSAGE)
+            return false
+        }
+        val protocolDelegate = protocolManagerSession.protocolDelegate
+        if (protocolDelegate == null) {
+            cancel(RFC_DELEGATE_NOT_SET)
+            return false
+        }
+
+        val reason = runCatching {
+            ConcreteProtocol.AbortReason.fromValue(message.inputs[0].decodeLong().toInt())
+        }.getOrNull()
+        if (reason == null) {
+            Logger.w("Unable to decode the reason of a generic abort message, deleting the protocol without calling onAbort")
+        }
+
+        val protocolInstance = ProtocolInstance.get(protocolManagerSession, message.protocolInstanceUid, message.toIdentity)
+        if (protocolInstance != null && reason != null) {
+            val protocol = ConcreteProtocol.getConcreteProtocol(protocolInstance, prng, jsonObjectMapper)
+            try {
+                protocol?.onAbort(reason)
+            } catch (e: Exception) {
+                Logger.x(e)
+                if (failedAttempts + 1 < MAX_EXECUTION_ATTEMPTS) {
+                    // retried like a failed step (everything posted by onAbort is rolled back)
+                    cancel(RFC_THE_STEP_TO_EXECUTE_FAILED)
+                    return false
+                }
+                Logger.w("Protocol onAbort failed on the last attempt, deleting the protocol anyway")
+            }
+        }
+
+        // also deletes all pending ReceivedMessage of this protocol instance, including this abort message
+        protocolDelegate.deleteProtocolInstance(protocolManagerSession.session, message.protocolInstanceUid, message.toIdentity)
+        return true
+    }
+
     companion object {
+        // a message whose step fails this many times is deleted
+        const val MAX_EXECUTION_ATTEMPTS: Int = 5
+
         // possible reasons for cancel
         const val RFC_DELEGATE_NOT_SET: Int = 1
         const val RFC_MESSAGE_NOT_FOUND: Int = 2

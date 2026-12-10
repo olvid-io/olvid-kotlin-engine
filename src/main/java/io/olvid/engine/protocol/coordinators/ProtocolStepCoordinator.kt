@@ -53,12 +53,14 @@ class ProtocolStepCoordinator(
     private fun queueNewProtocolOperation(
         receivedMessageUid: UID?,
         protocolId: Int,
+        urgent: Boolean,
         failedAttemptsCount: Int
     ) {
         val op = ProtocolOperation(
             protocolManagerSessionFactory,
             receivedMessageUid,
             protocolId,
+            urgent,
             failedAttemptsCount,
             prng,
             jsonObjectMapper,
@@ -84,6 +86,7 @@ class ProtocolStepCoordinator(
                         queueNewProtocolOperation(
                             receivedMessage.uid,
                             receivedMessage.protocolId,
+                            receivedMessage.isUrgent,
                             0
                         )
                     }
@@ -95,8 +98,8 @@ class ProtocolStepCoordinator(
         }
     }
 
-    override fun processReceivedMessage(messageUid: UID?, protocolId: Int) {
-        queueNewProtocolOperation(messageUid, protocolId, 0)
+    override fun processReceivedMessage(messageUid: UID?, protocolId: Int, urgent: Boolean) {
+        queueNewProtocolOperation(messageUid, protocolId, urgent, 0)
     }
 
     override fun onFinishCallback(operation: Operation) {
@@ -118,7 +121,8 @@ class ProtocolStepCoordinator(
                     if (receivedMessage == null) continue
                     protocolManagerSession.protocolReceivedMessageProcessorDelegate!!.processReceivedMessage(
                         receivedMessage.uid,
-                        receivedMessage.protocolId
+                        receivedMessage.protocolId,
+                        receivedMessage.isUrgent
                     )
                 }
             }
@@ -139,13 +143,14 @@ class ProtocolStepCoordinator(
                 // check how many times this step has failed before
                 val messageUid = (operation as ProtocolOperation).receivedMessageUid
                 val protocolId = operation.protocolId
+                val urgent = operation.urgent
                 var failedAttempts = stepFailedAttemptCount.get(messageUid)
                 if (failedAttempts == null) {
                     failedAttempts = 0
                 }
                 failedAttempts++
-                if (failedAttempts >= 5) {
-                    // the step failed 5 times --> we can delete it
+                if (failedAttempts >= ProtocolOperation.MAX_EXECUTION_ATTEMPTS) {
+                    // the step failed too many times --> we can delete it
                     try {
                         protocolManagerSessionFactory.session.use { protocolManagerSession ->
                             val message: ReceivedMessage? = ReceivedMessage.get(
@@ -163,7 +168,7 @@ class ProtocolStepCoordinator(
                 } else {
                     // retry to execute the step
                     stepFailedAttemptCount.put(messageUid, failedAttempts)
-                    queueNewProtocolOperation(messageUid, protocolId, failedAttempts)
+                    queueNewProtocolOperation(messageUid, protocolId, urgent, failedAttempts)
                 }
             }
 

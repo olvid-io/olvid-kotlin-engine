@@ -235,7 +235,8 @@ interface IdentityDelegate {
     fun verifyKeycloakSignature(
         session: Session,
         ownedIdentity: Identity?,
-        signature: String?
+        signature: String?,
+        expectedType: String
     ): String?
 
     @Throws(SQLException::class)
@@ -693,6 +694,13 @@ interface IdentityDelegate {
         ownedIdentity: Identity?,
         contactIdentity: Identity?
     ): MutableList<ObvCapability>?
+
+    // each device of the contact, with what it announced (null: not known yet)
+    @Throws(SQLException::class)
+    fun getContactDevicesCapabilities(
+        ownedIdentity: Identity,
+        contactIdentity: Identity
+    ): List<Pair<UID, List<ObvCapability>?>>
 
     @Throws(SQLException::class)
     fun getContactDeviceCapabilities(

@@ -50,6 +50,7 @@ import io.olvid.engine.protocol.datatypes.CoreProtocolMessage
 import io.olvid.engine.protocol.datatypes.ProtocolManagerSession
 import io.olvid.engine.protocol.protocol_engine.ConcreteProtocol
 import io.olvid.engine.protocol.protocol_engine.ConcreteProtocolMessage
+import io.olvid.engine.protocol.protocol_engine.EmptyProtocolMessage
 import io.olvid.engine.protocol.protocol_engine.ConcreteProtocolState
 import io.olvid.engine.protocol.protocol_engine.InitialProtocolState
 import io.olvid.engine.protocol.protocol_engine.OneWayDialogProtocolMessage
@@ -79,6 +80,77 @@ class TrustEstablishmentWithSasProtocol(
 
 
     override val finalStateIds: IntArray = intArrayOf(CANCELLED_STATE_ID, MUTUAL_TRUST_CONFIRMED_STATE_ID)
+
+    // only a user abort is notified: other aborts are local cleanups. Exceptions are not caught so
+    // that the abort is retried, see ConcreteProtocol.onAbort
+    @Throws(Exception::class)
+    override fun onAbort(reason: AbortReason) {
+        if (reason != AbortReason.USER_REQUEST) {
+            return
+        }
+        val (contactIdentity, contactDeviceUids) = when (val state = currentState) {
+            is WaitingForSeedState -> state.contactIdentity to null
+            is WaitingForConfirmationState -> state.contactIdentity to state.contactDeviceUids
+            is WaitingForDecommitmentState -> state.contactIdentity to state.contactDeviceUids
+            is WaitingForUserSasState -> state.contactIdentity to state.contactDeviceUids
+            is ContactSasCheckedState -> state.contactIdentity to state.contactDeviceUids
+            is ContactIdentityTrustedLegacyState -> state.contactIdentity to null
+            else -> return
+        }
+        sendAbortToRemote(contactIdentity, contactDeviceUids)
+        propagateAbortToOtherOwnedDevices()
+    }
+
+    @Throws(Exception::class)
+    internal fun sendAbortToRemote(contactIdentity: Identity, contactDeviceUids: Array<UID?>?) {
+        val session = protocolManagerSession ?: return
+        val channelDelegate = session.channelDelegate ?: return
+        val nonNullDeviceUids = contactDeviceUids?.filterNotNull()?.toTypedArray<UID?>()
+        val sendChannelInfo = if (!nonNullDeviceUids.isNullOrEmpty()) {
+            SendChannelInfo.createAsymmetricChannelInfo(
+                contactIdentity,
+                ownedIdentity,
+                nonNullDeviceUids
+            )
+        } else {
+            createAsymmetricBroadcastChannelInfo(
+                contactIdentity,
+                ownedIdentity
+            )
+        }
+        val coreProtocolMessage = CoreProtocolMessage(
+            sendChannelInfo,
+            protocolId,
+            protocolInstanceUid
+        )
+        val messageToSend: ChannelMessageToSend? =
+            AbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
+        channelDelegate.post(session.session, messageToSend, prng)
+    }
+
+    @Throws(Exception::class)
+    internal fun propagateAbortToOtherOwnedDevices() {
+        val session = protocolManagerSession ?: return
+        val identityDelegate = session.identityDelegate ?: return
+        val channelDelegate = session.channelDelegate ?: return
+        val numberOfOtherDevices = identityDelegate.getOtherDeviceUidsOfOwnedIdentity(
+            session.session,
+            ownedIdentity
+        )?.size ?: 0
+        if (numberOfOtherDevices > 0) {
+            try {
+                val coreProtocolMessage = CoreProtocolMessage(
+                    createAllOwnedConfirmedObliviousChannelsOrPreKeysInfo(ownedIdentity),
+                    protocolId,
+                    protocolInstanceUid
+                )
+                val messageToSend: ChannelMessageToSend? =
+                    PropagateAbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
+                channelDelegate.post(session.session, messageToSend, prng)
+            } catch (_: NoAcceptableChannelException) {
+            }
+        }
+    }
 
     override fun getStateClass(stateId: Int): Class<*>? {
         when (stateId) {
@@ -425,6 +497,8 @@ class TrustEstablishmentWithSasProtocol(
             DIALOG_FOR_SAS_EXCHANGE_MESSAGE_ID -> return DialogForSasExchangeMessage::class.java
             PROPAGATE_ENTERED_SAS_TO_OTHER_DEVICES_MESSAGE_ID -> return PropagateEnteredSasToOtherDevicesMessage::class.java
             MUTUAL_TRUST_CONFIRMATION_MESSAGE_ID -> return MutualTrustConfirmationMessage::class.java
+            ABORT_MESSAGE_ID -> return AbortMessage::class.java
+            PROPAGATE_ABORT_MESSAGE_ID -> return PropagateAbortMessage::class.java
             else -> return null
         }
     }
@@ -778,6 +852,24 @@ class TrustEstablishmentWithSasProtocol(
             get() = arrayOf<Encoded>()
     }
 
+    class AbortMessage : EmptyProtocolMessage {
+        internal constructor(coreProtocolMessage: CoreProtocolMessage?) : super(coreProtocolMessage)
+
+        @Suppress("unused")
+        constructor(receivedMessage: ReceivedMessage?) : super(receivedMessage)
+
+        override val protocolMessageId: Int = ABORT_MESSAGE_ID
+    }
+
+    class PropagateAbortMessage : EmptyProtocolMessage {
+        internal constructor(coreProtocolMessage: CoreProtocolMessage?) : super(coreProtocolMessage)
+
+        @Suppress("unused")
+        constructor(receivedMessage: ReceivedMessage?) : super(receivedMessage)
+
+        override val protocolMessageId: Int = PROPAGATE_ABORT_MESSAGE_ID
+    }
+
 
     // endregion
     // region Steps
@@ -793,23 +885,41 @@ class TrustEstablishmentWithSasProtocol(
             WAITING_FOR_CONFIRMATION_STATE_ID -> return arrayOf(
                 SendSeedAndPropagateConfirmationStep::class.java,
                 ReceivedConfirmationFromOtherDeviceStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
             )
 
             WAITING_FOR_SEED_STATE_ID -> return arrayOf(
-                ShowSasDialogAndSendDecommitmentStep::class.java
+                ShowSasDialogAndSendDecommitmentStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
             )
 
-            WAITING_FOR_DECOMMITMENT_STATE_ID -> return arrayOf(ShowSasDialogStep::class.java)
+            WAITING_FOR_DECOMMITMENT_STATE_ID -> return arrayOf(
+                ShowSasDialogStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
+            )
+
             WAITING_FOR_USER_SAS_STATE_ID -> return arrayOf(
                 CheckPropagatedSasStep::class.java,
                 CheckSasStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
             )
 
             CONTACT_IDENTITY_TRUSTED_LEGACY_STATE_ID -> return arrayOf(
-                NotifiedMutualTrustEstablishedLegacyStep::class.java
+                NotifiedMutualTrustEstablishedLegacyStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
             )
 
-            CONTACT_SAS_CHECKED_STATE_ID -> return arrayOf(AddTrustStep::class.java)
+            CONTACT_SAS_CHECKED_STATE_ID -> return arrayOf(
+                AddTrustStep::class.java,
+                ReceiveAbortStep::class.java,
+                ReceivePropagatedAbortStep::class.java,
+            )
+
             CANCELLED_STATE_ID, MUTUAL_TRUST_CONFIRMED_STATE_ID -> return arrayOf()
             else -> return arrayOf()
         }
@@ -1174,6 +1284,14 @@ class TrustEstablishmentWithSasProtocol(
 
             // if invitation was rejected, Cancel
             if (!receivedMessage.invitationAccepted) {
+                // notify the remote user that the invitation was rejected (best effort: the local rejection must still go through)
+                runCatching {
+                    (protocol as TrustEstablishmentWithSasProtocol).sendAbortToRemote(
+                        startState.contactIdentity,
+                        startState.contactDeviceUids
+                    )
+                }.onFailure { Logger.x(it) }
+
                 // remove the dialog
                 val coreProtocolMessage = buildCoreProtocolMessage(
                     createUserInterfaceChannelInfo(
@@ -1865,6 +1983,127 @@ class TrustEstablishmentWithSasProtocol(
 
             return MutualTrustConfirmedState()
         }
+    }
+
+    // Cancels on an abort from the contact or from another owned device: no need to propagate, the
+    // sender addresses every device it knows of (or broadcasts) and propagates to its own devices.
+    abstract class CancelOnAbortStep(
+        expectedReceptionChannelInfo: ReceptionChannelInfo,
+        private val dialogUuid: UUID?,
+        receivedMessage: ConcreteProtocolMessage,
+        protocol: TrustEstablishmentWithSasProtocol
+    ) : ProtocolStep(expectedReceptionChannelInfo, receivedMessage, protocol) {
+        @Throws(Exception::class)
+        override fun executeStep(): ConcreteProtocolState {
+            val protocolManagerSession = protocolManagerSession!!
+
+            if (dialogUuid != null) {
+                val coreProtocolMessage = buildCoreProtocolMessage(
+                    createUserInterfaceChannelInfo(
+                        ownedIdentity,
+                        createDeleteDialog(),
+                        dialogUuid
+                    )
+                )
+                val messageToSend: ChannelMessageToSend? =
+                    OneWayDialogProtocolMessage(coreProtocolMessage).generateChannelDialogMessageToSend()
+                protocolManagerSession.channelDelegate!!.post(
+                    protocolManagerSession.session,
+                    messageToSend,
+                    prng
+                )
+            }
+
+            return CancelledState()
+        }
+    }
+
+    class ReceiveAbortStep : CancelOnAbortStep {
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForSeedState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForConfirmationState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForDecommitmentState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForUserSasState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: ContactSasCheckedState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: ContactIdentityTrustedLegacyState,
+            receivedMessage: AbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(ReceptionChannelInfo.createAsymmetricChannelInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+    }
+
+    class ReceivePropagatedAbortStep : CancelOnAbortStep {
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForSeedState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForConfirmationState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForDecommitmentState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: WaitingForUserSasState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: ContactSasCheckedState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
+
+        @Suppress("unused")
+        constructor(
+            startState: ContactIdentityTrustedLegacyState,
+            receivedMessage: PropagateAbortMessage,
+            protocol: TrustEstablishmentWithSasProtocol?
+        ) : super(createAnyObliviousChannelOrPreKeyWithOwnedDeviceInfo(), startState.dialogUuid, receivedMessage, protocol!!)
     } // endregion
 
     companion object {
@@ -1896,5 +2135,8 @@ class TrustEstablishmentWithSasProtocol(
         const val DIALOG_FOR_SAS_EXCHANGE_MESSAGE_ID: Int = 10
         const val PROPAGATE_ENTERED_SAS_TO_OTHER_DEVICES_MESSAGE_ID: Int = 12
         const val MUTUAL_TRUST_CONFIRMATION_MESSAGE_ID: Int = 13
+        // 14 and 15 are reserved by the Swift client (dialogForMutualTrustConfirmation, dialogInformative)
+        const val ABORT_MESSAGE_ID: Int = 16
+        const val PROPAGATE_ABORT_MESSAGE_ID: Int = 17
     }
 }

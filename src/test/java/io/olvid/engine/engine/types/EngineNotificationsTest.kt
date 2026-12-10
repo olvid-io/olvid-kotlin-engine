@@ -1721,4 +1721,41 @@ class EngineNotificationsTest {
     fun testOwnedDeviceDiscoveryDoneBytesOwnedIdentityKey() {
         assertEquals("bytes_owned_identity", EngineNotifications.OWNED_DEVICE_DISCOVERY_DONE_BYTES_OWNED_IDENTITY_KEY)
     }
+
+    // ─── RESUME_WEBCLIENT_SESSION ────────────────────────────────────────────────────────────
+
+    @Test
+    fun testResumeWebclientSessionTopic() {
+        assertEquals("engine_notification_resume_webclient_session", EngineNotifications.RESUME_WEBCLIENT_SESSION)
+    }
+
+    @Test
+    fun testResumeWebclientSessionBytesOwnedIdentityKey() {
+        assertEquals("bytes_owned_identity", EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_OWNED_IDENTITY_KEY)
+    }
+
+    @Test
+    fun testResumeWebclientSessionBytesSessionIdentifierKey() {
+        assertEquals("bytes_session_identifier", EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_SESSION_IDENTIFIER_KEY)
+    }
+
+    @Test
+    fun testResumeWebclientSessionNewConnectionIdentifierKey() {
+        assertEquals("new_connection_identifier", EngineNotifications.RESUME_WEBCLIENT_SESSION_NEW_CONNECTION_IDENTIFIER_KEY)
+    }
+
+    @Test
+    fun testResumeWebclientSessionAwsSessionCookieNameKey() {
+        assertEquals("aws_session_cookie_name", EngineNotifications.RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_NAME_KEY)
+    }
+
+    @Test
+    fun testResumeWebclientSessionBytesAwsSessionCookieKey() {
+        assertEquals("bytes_aws_session_cookie", EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_AWS_SESSION_COOKIE_KEY)
+    }
+
+    @Test
+    fun testResumeWebclientSessionConfirmationNumberKey() {
+        assertEquals("confirmation_number", EngineNotifications.RESUME_WEBCLIENT_SESSION_CONFIRMATION_NUMBER_KEY)
+    }
 }

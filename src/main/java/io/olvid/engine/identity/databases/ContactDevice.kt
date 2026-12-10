@@ -471,7 +471,7 @@ class ContactDevice : ObvDatabase {
             identityManagerSession: IdentityManagerSession,
             contactIdentity: Identity,
             ownedIdentity: Identity
-        ): Array<ContactDevice?> {
+        ): Array<ContactDevice> {
             identityManagerSession.session.prepareStatement(
                 "ContactDevice.getAllForContact",
                 "SELECT * FROM " + TABLE_NAME + " WHERE " +
@@ -481,11 +481,11 @@ class ContactDevice : ObvDatabase {
                 statement.setBytes(1, contactIdentity.getBytes())
                 statement.setBytes(2, ownedIdentity.getBytes())
                 statement.executeQuery().use { res ->
-                    val list: MutableList<ContactDevice?> = ArrayList()
+                    val list: MutableList<ContactDevice> = ArrayList()
                     while (res.next()) {
                         list.add(ContactDevice(identityManagerSession, res))
                     }
-                    return list.toTypedArray<ContactDevice?>()
+                    return list.toTypedArray<ContactDevice>()
                 }
             }
         }

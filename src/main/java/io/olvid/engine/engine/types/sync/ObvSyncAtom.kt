@@ -40,11 +40,13 @@ class ObvSyncAtom private constructor(
     @JvmField val muteNotification: MuteNotification? = null,
     @JvmField val preferredReaction: PreferredReaction? = null,
     @JvmField val serverPhotoInfo: GroupV2.ServerPhotoInfo? = null,
+    @JvmField val bytesThreadIdentifier: ByteArray? = null,
+    @JvmField val threadFollow: ThreadFollow? = null,
 ) {
     val isAppSyncItem: Boolean
         get() {
             return when (syncType) {
-                TYPE_CONTACT_NICKNAME_CHANGE, TYPE_GROUP_V1_NICKNAME_CHANGE, TYPE_GROUP_V2_NICKNAME_CHANGE, TYPE_CONTACT_PERSONAL_NOTE_CHANGE, TYPE_GROUP_V1_PERSONAL_NOTE_CHANGE, TYPE_GROUP_V2_PERSONAL_NOTE_CHANGE, TYPE_OWN_PROFILE_NICKNAME_CHANGE, TYPE_CONTACT_CUSTOM_HUE_CHANGE, TYPE_CONTACT_SEND_READ_RECEIPT_CHANGE, TYPE_GROUP_V1_SEND_READ_RECEIPT_CHANGE, TYPE_GROUP_V2_SEND_READ_RECEIPT_CHANGE, TYPE_PINNED_DISCUSSIONS_CHANGE, TYPE_SETTING_DEFAULT_SEND_READ_RECEIPTS, TYPE_SETTING_AUTO_JOIN_GROUPS, TYPE_BOOKMARKED_MESSAGE_CHANGE, TYPE_ARCHIVED_DISCUSSIONS_CHANGE, TYPE_DISCUSSIONS_MUTE_CHANGE, TYPE_SETTING_LAST_RATING, TYPE_SETTING_UNARCHIVE_ON_NOTIFICATION, TYPE_STOP_SUGGESTING_CONTACT, TYPE_PREFERRED_REACTION_CHANGE, TYPE_UNREAD_DISCUSSIONS_CHANGE -> true
+                TYPE_CONTACT_NICKNAME_CHANGE, TYPE_GROUP_V1_NICKNAME_CHANGE, TYPE_GROUP_V2_NICKNAME_CHANGE, TYPE_CONTACT_PERSONAL_NOTE_CHANGE, TYPE_GROUP_V1_PERSONAL_NOTE_CHANGE, TYPE_GROUP_V2_PERSONAL_NOTE_CHANGE, TYPE_OWN_PROFILE_NICKNAME_CHANGE, TYPE_CONTACT_CUSTOM_HUE_CHANGE, TYPE_CONTACT_SEND_READ_RECEIPT_CHANGE, TYPE_GROUP_V1_SEND_READ_RECEIPT_CHANGE, TYPE_GROUP_V2_SEND_READ_RECEIPT_CHANGE, TYPE_PINNED_DISCUSSIONS_CHANGE, TYPE_SETTING_DEFAULT_SEND_READ_RECEIPTS, TYPE_SETTING_AUTO_JOIN_GROUPS, TYPE_BOOKMARKED_MESSAGE_CHANGE, TYPE_ARCHIVED_DISCUSSIONS_CHANGE, TYPE_DISCUSSIONS_MUTE_CHANGE, TYPE_SETTING_LAST_RATING, TYPE_SETTING_UNARCHIVE_ON_NOTIFICATION, TYPE_STOP_SUGGESTING_CONTACT, TYPE_PREFERRED_REACTION_CHANGE, TYPE_UNREAD_DISCUSSIONS_CHANGE, TYPE_THREAD_FOLLOW_CHANGE -> true
 
                 TYPE_TRUST_CONTACT_DETAILS, TYPE_TRUST_GROUP_V1_DETAILS, TYPE_TRUST_GROUP_V2_DETAILS, TYPE_CUSTOM_PHOTO_CHANGE -> false
                 else -> false
@@ -210,6 +212,12 @@ class ObvSyncAtom private constructor(
                 encodeds.add(Encoded.of(booleanValue!!))
             }
 
+            TYPE_THREAD_FOLLOW_CHANGE -> {
+                encodeds.add(discussionIdentifiers!!.single().encode()!!)
+                encodeds.add(Encoded.of(bytesThreadIdentifier!!))
+                encodeds.add(threadFollow!!.encode())
+            }
+
             TYPE_DISCUSSIONS_MUTE_CHANGE -> {
                 val encodedDiscussionIdentifiers = ArrayList<Encoded>()
                 for (discussionIdentifier in discussionIdentifiers!!) {
@@ -278,6 +286,28 @@ class ObvSyncAtom private constructor(
                 val encodedMentions = map[DictionaryKey(EXCEPT_MENTIONED)]
                 val exceptMentioned = encodedMentions == null || encodedMentions.decodeBoolean()
                 return MuteNotification(muted, muteTimestamp, exceptMentioned)
+            }
+        }
+    }
+
+    class ThreadFollow(
+        @JvmField val followed: Boolean,
+    ) {
+        fun encode(): Encoded {
+            val map = HashMap<DictionaryKey, Encoded>()
+            map[DictionaryKey(FOLLOWED)] = Encoded.of(followed)
+            return Encoded.of(map)
+        }
+
+        companion object {
+            const val FOLLOWED: String = "f"
+
+            @JvmStatic
+            @Throws(DecodingException::class)
+            fun of(encoded: Encoded): ThreadFollow {
+                val map: HashMap<DictionaryKey, Encoded> = encoded.decodeDictionary()
+                val followed = map[DictionaryKey(FOLLOWED)]?.decodeBoolean() ?: throw DecodingException()
+                return ThreadFollow(followed)
             }
         }
     }
@@ -446,6 +476,7 @@ class ObvSyncAtom private constructor(
         const val TYPE_PREFERRED_REACTION_CHANGE: Int = 23
         const val TYPE_UNREAD_DISCUSSIONS_CHANGE: Int = 24
         const val TYPE_CUSTOM_PHOTO_CHANGE: Int = 26 // 25 is reserved by the LiveKit branch
+        const val TYPE_THREAD_FOLLOW_CHANGE: Int = 27
 
         // integerValue of a TYPE_CUSTOM_PHOTO_CHANGE
         const val CUSTOM_PHOTO_NONE: Int = 0
@@ -641,6 +672,20 @@ class ObvSyncAtom private constructor(
                 TYPE_BOOKMARKED_MESSAGE_CHANGE,
                 booleanValue = bookmarked,
                 messageIdentifier = messageIdentifier,
+            )
+        }
+
+        // bytesThreadIdentifier: the thread identifier the app sends in its messages ("tid"), opaque to the engine
+        @JvmStatic fun createThreadFollowChange(
+            discussionIdentifier: DiscussionIdentifier,
+            bytesThreadIdentifier: ByteArray,
+            followed: Boolean,
+        ): ObvSyncAtom {
+            return ObvSyncAtom(
+                TYPE_THREAD_FOLLOW_CHANGE,
+                discussionIdentifiers = listOf(discussionIdentifier),
+                bytesThreadIdentifier = bytesThreadIdentifier,
+                threadFollow = ThreadFollow(followed),
             )
         }
 
@@ -912,6 +957,17 @@ class ObvSyncAtom private constructor(
                         booleanValue =  encodeds[2].decodeBoolean(),
                         messageIdentifier = MessageIdentifier.of(encodeds[1]),
                     )
+                }
+
+                TYPE_THREAD_FOLLOW_CHANGE -> {
+                    if (encodeds.size == 4) {
+                        return ObvSyncAtom(
+                            syncType,
+                            discussionIdentifiers = listOf(DiscussionIdentifier.of(encodeds[1])),
+                            bytesThreadIdentifier = encodeds[2].decodeBytes(),
+                            threadFollow = ThreadFollow.of(encodeds[3]),
+                        )
+                    }
                 }
 
                 TYPE_DISCUSSIONS_MUTE_CHANGE -> {

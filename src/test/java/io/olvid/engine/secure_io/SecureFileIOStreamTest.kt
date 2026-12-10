@@ -165,6 +165,28 @@ class SecureFileIOStreamTest {
     }
 
     /**
+     * length() is the encrypted size: reading to the end of the stream must give back exactly the plaintext
+     * (putUserData used to size its buffer from length() and uploaded trailing zeros)
+     */
+    @Test
+    fun test_read_to_end_returns_exact_plaintext() {
+        val input = rngBytes(10000)
+        val fileName = Logger.toHexString(rngBytes(32))
+        SecureFileOutputStream(SecureFile(testingFolder.root.path, fileName)).use { it.write(input) }
+
+        val secureFile = SecureFile(testingFolder.root.path, fileName)
+        assertTrue(secureFile.length() > input.size)
+        assertArrayEquals(input, secureFile.openInput().use { it.readBytes() })
+        secureFile.openInput().use {
+            assertEquals(input.size, it.available())
+            it.read(ByteArray(3000))
+            assertEquals(input.size - 3000, it.available())
+            it.seek(9000)
+            assertEquals(input.size - 9000, it.available())
+        }
+    }
+
+    /**
      * Testing to write 12ko bytes in chunks of 3ko into secure file then read them back in one read
      */
     @Test

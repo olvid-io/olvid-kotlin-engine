@@ -115,6 +115,10 @@ private class PlainEngineInputStream
     override fun read(b: ByteArray, off: Int, len: Int): Int = randomAccessFile.read(b, off, len)
 
     @Throws(IOException::class)
+    override fun available(): Int =
+        (randomAccessFile.length() - randomAccessFile.filePointer).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
+    @Throws(IOException::class)
     override fun seek(index: Long) = randomAccessFile.seek(index)
 
     @Throws(IOException::class)

@@ -593,7 +593,7 @@ class ChannelCreationWithContactDeviceProtocol(
             }
             if (channelCreationProtocolInstance != null) {
                 channelCreationProtocolInstance.delete()
-                protocolManagerSession.protocolDelegate!!.abortProtocol(
+                protocolManagerSession.protocolDelegate!!.deleteProtocolInstance(
                     protocolManagerSession.session,
                     channelCreationProtocolInstance.protocolInstanceUid,
                     ownedIdentity
@@ -742,7 +742,7 @@ class ChannelCreationWithContactDeviceProtocol(
                 }
                 if (channelCreationProtocolInstance != null) {
                     channelCreationProtocolInstance.delete()
-                    protocolManagerSession.protocolDelegate!!.abortProtocol(
+                    protocolManagerSession.protocolDelegate!!.deleteProtocolInstance(
                         protocolManagerSession.session,
                         channelCreationProtocolInstance.protocolInstanceUid,
                         ownedIdentity
@@ -946,7 +946,7 @@ class ChannelCreationWithContactDeviceProtocol(
                 if (channelCreationProtocolInstance != null) {
                     // an instance already exists, abort it, terminate this protocol, and restart it with a fresh ping
                     channelCreationProtocolInstance.delete()
-                    protocolManagerSession.protocolDelegate!!.abortProtocol(
+                    protocolManagerSession.protocolDelegate!!.deleteProtocolInstance(
                         protocolManagerSession.session,
                         channelCreationProtocolInstance.protocolInstanceUid,
                         ownedIdentity

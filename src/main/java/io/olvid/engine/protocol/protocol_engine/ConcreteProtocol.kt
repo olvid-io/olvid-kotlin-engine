@@ -53,6 +53,7 @@ import io.olvid.engine.protocol.protocols.OwnedIdentityTransferProtocol
 import io.olvid.engine.protocol.protocols.SynchronizationProtocol
 import io.olvid.engine.protocol.protocols.TrustEstablishmentWithMutualScanProtocol
 import io.olvid.engine.protocol.protocols.TrustEstablishmentWithSasProtocol
+import io.olvid.engine.protocol.protocols.ResumeWebclientSessionProtocol
 import java.lang.reflect.Constructor
 
 
@@ -100,6 +101,30 @@ abstract class ConcreteProtocol(
             }
         }
         return false
+    }
+
+    /**
+     * Called on the protocol step thread, when processing an abort queued with
+     * [io.olvid.engine.protocol.ProtocolManager.requestProtocolAbort], right before deleting this
+     * protocol instance and in the same transaction. Subclasses that need to notify other owned
+     * devices or remote parties when aborted override this method, and decide what to do based on
+     * the [reason].
+     *
+     * Throwing makes the abort be retried like a failed step. On the last attempt, the protocol
+     * instance is deleted anyway.
+     */
+    @Throws(Exception::class)
+    open fun onAbort(reason: AbortReason) {
+    }
+
+    // persisted in the inputs of queued abort ReceivedMessages: never change a value
+    enum class AbortReason(val value: Int) {
+        USER_REQUEST(0),
+        CONTACT_DELETED(1);
+
+        companion object {
+            fun fromValue(value: Int): AbortReason? = entries.firstOrNull { it.value == value }
+        }
     }
 
     protected abstract fun getMessageClass(protocolMessageId: Int): Class<*>?
@@ -153,6 +178,10 @@ abstract class ConcreteProtocol(
     companion object {
         const val INITIAL_STATE_ID: Int = 0
 
+        // protocolMessageId of the local ReceivedMessage queued by ProtocolManager.requestProtocolAbort,
+        // handled directly by ProtocolOperation. Negative, so it cannot collide with any protocol's message ids
+        const val GENERIC_ABORT_MESSAGE_ID: Int = -1
+
 
         const val DEVICE_DISCOVERY_PROTOCOL_ID: Int = 0
         const val TRUST_ESTABLISHMENT_PROTOCOL_ID: Int = 1 // no longer used (superseded by 11)
@@ -185,6 +214,7 @@ abstract class ConcreteProtocol(
 
         // internal protocols, Android only
         const val LEGACY_KEYCLOAK_BINDING_AND_UNBINDING_PROTOCOL_ID: Int = 1000
+        const val RESUME_WEBCLIENT_SESSION_PROTOCOL_ID: Int = 1001
 
 
         @Throws(Exception::class)
@@ -509,6 +539,16 @@ abstract class ConcreteProtocol(
                     jsonObjectMapper
                 )
 
+                RESUME_WEBCLIENT_SESSION_PROTOCOL_ID -> return ResumeWebclientSessionProtocol(
+                    protocolManagerSession,
+                    protocolInstanceUid,
+                    stateId,
+                    encodedState,
+                    ownedIdentity,
+                    prng,
+                    jsonObjectMapper
+                )
+
                 else -> {
                     Logger.w("Unknown protocol id: " + protocolId)
                     return null
@@ -517,7 +557,7 @@ abstract class ConcreteProtocol(
         }
 
         // defines a priority between different protocol to allow running important operations faster
-        //   --> range is 0 - 1023 to fit on 10 bits
+        //   --> range is 0 - 1023 to fit on 10 bits (smaller is higher priority)
         fun getProtocolPriority(protocolId: Int): Long {
             when (protocolId) {
                 DEVICE_DISCOVERY_PROTOCOL_ID -> return 599L
@@ -546,6 +586,7 @@ abstract class ConcreteProtocol(
                 OWNED_DEVICE_MANAGEMENT_PROTOCOL_ID -> return 20L
                 SYNCHRONIZATION_PROTOCOL_ID -> return 900L
                 OWNED_IDENTITY_TRANSFER_PROTOCOL_ID -> return 0L
+                RESUME_WEBCLIENT_SESSION_PROTOCOL_ID -> return 15L
                 else -> throw RuntimeException("Unknown protocol type!!!")
             }
         }

@@ -63,6 +63,7 @@ import io.olvid.engine.engine.types.ObvTransferStep.TargetShowSas
 import io.olvid.engine.engine.types.ObvTransferStep.TargetSnapshotReceived
 import io.olvid.engine.engine.types.identities.ObvIdentity
 import io.olvid.engine.engine.types.identities.ObvKeycloakAuthType.OpenIdConnect
+import io.olvid.engine.engine.types.identities.ObvKeycloakJws
 import io.olvid.engine.engine.types.sync.ObvBackupAndSyncDelegate.RestoreFinishedCallback
 import io.olvid.engine.engine.types.sync.ObvSyncSnapshot
 import io.olvid.engine.identity.databases.sync.IdentityManagerSyncSnapshot
@@ -2123,7 +2124,8 @@ class OwnedIdentityTransferProtocol(
                 val signedContent = protocolManagerSession.identityDelegate!!.verifyKeycloakSignature(
                     protocolManagerSession.session,
                     ownedIdentity,
-                    signature
+                    signature,
+                    ObvKeycloakJws.TYPE_TRANSFER_PROOF
                 )
                 val transferProof = jsonObjectMapper.readValue<JsonTransferProof>(
                     signedContent,

@@ -133,6 +133,10 @@ class SecureFileInputStream(associatedFile: SecureFile?) : EngineInputStream() {
         return originalLen
     }
 
+    // bytes left in the plaintext (the default InputStream implementation returns 0)
+    override fun available(): Int =
+        (secureFileHeader.fileSize - plainTxtReadPosition).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
     @Throws(IOException::class)
     override fun seek(index: Long) {
         if (index in 0 until secureFileHeader.fileSize) {

@@ -159,15 +159,26 @@ class ObvCapabilityTest {
         )
     }
 
-    // ─── Group 5: getAll() returns all 3 values in declaration order ───────────
+    // ─── Group 5: getAll() returns all values in declaration order ─────────────
 
     @Test
-    fun testGetAll_returnsAllThreeInDeclarationOrder() {
+    fun testGetAll_returnsAllInDeclarationOrder() {
         val all = ObvCapability.getAll()
-        assertEquals(3, all.size)
+        assertEquals(5, all.size)
         assertEquals(ObvCapability.WEBRTC_CONTINUOUS_ICE, all[0])
         assertEquals(ObvCapability.ONE_TO_ONE_CONTACTS, all[1])
         assertEquals(ObvCapability.GROUPS_V2, all[2])
+        assertEquals(ObvCapability.CALL_LEGACY, all[3])
+        assertEquals(ObvCapability.CALL_LIVEKIT, all[4])
+    }
+
+    // A61: shared with iOS and desktop, must never drift
+    @Test
+    fun testCallCapabilities_wireStringsRoundTrip() {
+        assertEquals("call_legacy", ObvCapability.CALL_LEGACY.toString())
+        assertEquals("call_livekit", ObvCapability.CALL_LIVEKIT.toString())
+        assertEquals(ObvCapability.CALL_LEGACY, ObvCapability.fromString("call_legacy"))
+        assertEquals(ObvCapability.CALL_LIVEKIT, ObvCapability.fromString("call_livekit"))
     }
 
     // ─── Group 6: capabilityListToStringArray() ────────────────────────────────

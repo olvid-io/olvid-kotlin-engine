@@ -22,5 +22,6 @@ import io.olvid.engine.datatypes.UID
 
 
 interface ProtocolReceivedMessageProcessorDelegate {
-    fun processReceivedMessage(messageUid: UID?, protocolId: Int)
+    // urgent messages (see ReceivedMessage.isUrgent) are processed before any non-urgent one
+    fun processReceivedMessage(messageUid: UID?, protocolId: Int, urgent: Boolean)
 }

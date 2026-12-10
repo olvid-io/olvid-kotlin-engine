@@ -224,6 +224,11 @@ class ConcreteProtocolTest {
         assertEquals(1000, ConcreteProtocol.LEGACY_KEYCLOAK_BINDING_AND_UNBINDING_PROTOCOL_ID)
     }
 
+    @Test
+    fun testResumeWebclientSessionProtocolIdIsExactly1001() {
+        assertEquals(1001, ConcreteProtocol.RESUME_WEBCLIENT_SESSION_PROTOCOL_ID)
+    }
+
     // ─── Group 2: getProtocolPriority dispatch table ───────────────────────────
     //
     // Each priority is a long in [0, 1023] stored in a 10-bit scheduling word.
@@ -366,6 +371,11 @@ class ConcreteProtocolTest {
         assertEquals(0L, ConcreteProtocol.getProtocolPriority(ConcreteProtocol.OWNED_IDENTITY_TRANSFER_PROTOCOL_ID))
     }
 
+    @Test
+    fun testResumeWebclientSessionProtocolPriorityIs2() {
+        assertEquals(15L, ConcreteProtocol.getProtocolPriority(ConcreteProtocol.RESUME_WEBCLIENT_SESSION_PROTOCOL_ID))
+    }
+
     // ─── Group 2b: All priorities are within the valid 10-bit range [0, 1023] ──
     //
     // The source comment says "range is 0 - 1023 to fit on 10 bits". If a Kotlin migration
@@ -403,6 +413,7 @@ class ConcreteProtocolTest {
             ConcreteProtocol.OWNED_DEVICE_MANAGEMENT_PROTOCOL_ID,        // 24
             ConcreteProtocol.SYNCHRONIZATION_PROTOCOL_ID,                // 25
             ConcreteProtocol.OWNED_IDENTITY_TRANSFER_PROTOCOL_ID,        // 26
+            ConcreteProtocol.RESUME_WEBCLIENT_SESSION_PROTOCOL_ID,                       // 1001
         )
 
         for (id in idsInPrioritySwitch) {

@@ -27,6 +27,7 @@ import io.olvid.engine.engine.types.identities.ObvGroupV2.ObvGroupV2DetailsAndPh
 import io.olvid.engine.engine.types.identities.ObvIdentity
 import io.olvid.engine.engine.types.identities.ObvKeycloakState
 import io.olvid.engine.engine.types.identities.ObvMutualScanUrl
+import io.olvid.engine.engine.types.identities.ObvDeviceCapabilities
 import io.olvid.engine.engine.types.identities.ObvOwnedDevice
 import io.olvid.engine.engine.types.identities.ObvTrustOrigin
 import io.olvid.engine.engine.types.sync.ObvSyncAtom
@@ -298,6 +299,11 @@ interface EngineAPI {
         bytesOwnedIdentity: ByteArray?,
         bytesContactIdentity: ByteArray?
     ): MutableList<ObvCapability>? // returns null in case of error, empty list if there are no capabilities
+    // A61: device by device rather than their intersection; null in case of error
+    fun getContactDeviceCapabilities(
+        bytesOwnedIdentity: ByteArray,
+        bytesContactIdentity: ByteArray
+    ): List<ObvDeviceCapabilities>?
 
 
     // ObvGroup
@@ -397,7 +403,6 @@ interface EngineAPI {
     @Throws(Exception::class)
     fun respondToDialog(dialog: ObvDialog?)
 
-    @Throws(Exception::class)
     fun abortProtocol(dialog: ObvDialog?)
 
     // Start protocols

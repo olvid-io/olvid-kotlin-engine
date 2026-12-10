@@ -47,6 +47,7 @@ class NotificationListenerChannelsAndProtocols(private val engine: Engine) : Not
             ProtocolNotifications.NOTIFICATION_CONTACT_INTRODUCTION_INVITATION_RESPONSE,
             ProtocolNotifications.NOTIFICATION_SNAPSHOT_RESTORATION_FINISHED,
             ProtocolNotifications.NOTIFICATION_OWNED_DEVICE_DISCOVERY_DONE,
+            ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION,
         )) {
             notificationManager.addListener(notificationName, this)
         }
@@ -315,6 +316,40 @@ class NotificationListenerChannelsAndProtocols(private val engine: Engine) : Not
 
                 engine.postEngineNotification(
                     EngineNotifications.OWNED_DEVICE_DISCOVERY_DONE,
+                    engineInfo
+                )
+            }
+
+            ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION -> {
+                val ownedIdentity =
+                    userInfo?.get(ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_OWNED_IDENTITY_KEY) as? Identity?
+                        ?: return
+                val sessionIdentifier =
+                    userInfo[ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_SESSION_IDENTIFIER_KEY] as? ByteArray
+                        ?: return
+                val newConnectionIdentifier =
+                    userInfo[ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_NEW_CONNECTION_IDENTIFIER_KEY] as? String
+                        ?: return
+                val awsSessionCookieName =
+                    userInfo[ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_NAME_KEY] as? String
+                        ?: return
+                val awsSessionCookie =
+                    userInfo[ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_KEY] as? ByteArray
+                        ?: return
+                val confirmationNumber =
+                    userInfo[ProtocolNotifications.NOTIFICATION_RESUME_WEBCLIENT_SESSION_CONFIRMATION_NUMBER_KEY] as? Long
+                        ?: return
+
+                val engineInfo = HashMap<String, Any?>()
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_OWNED_IDENTITY_KEY] = ownedIdentity.getBytes()
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_SESSION_IDENTIFIER_KEY] = sessionIdentifier
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_NEW_CONNECTION_IDENTIFIER_KEY] = newConnectionIdentifier
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_NAME_KEY] = awsSessionCookieName
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_BYTES_AWS_SESSION_COOKIE_KEY] = awsSessionCookie
+                engineInfo[EngineNotifications.RESUME_WEBCLIENT_SESSION_CONFIRMATION_NUMBER_KEY] = confirmationNumber
+
+                engine.postEngineNotification(
+                    EngineNotifications.RESUME_WEBCLIENT_SESSION,
                     engineInfo
                 )
             }

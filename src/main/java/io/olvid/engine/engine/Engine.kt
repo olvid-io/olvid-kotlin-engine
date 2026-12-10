@@ -106,6 +106,7 @@ import io.olvid.engine.engine.types.identities.ObvKeycloakAuthType
 import io.olvid.engine.engine.types.identities.ObvKeycloakAuthType.IdBased
 import io.olvid.engine.engine.types.identities.ObvKeycloakState
 import io.olvid.engine.engine.types.identities.ObvMutualScanUrl
+import io.olvid.engine.engine.types.identities.ObvDeviceCapabilities
 import io.olvid.engine.engine.types.identities.ObvOwnedDevice
 import io.olvid.engine.engine.types.identities.ObvTrustOrigin
 import io.olvid.engine.engine.types.sync.ObvBackupAndSyncDelegate
@@ -123,6 +124,7 @@ import io.olvid.engine.networkfetch.operations.StandaloneServerQueryOperation
 import io.olvid.engine.networksend.SendManager
 import io.olvid.engine.notification.NotificationManager
 import io.olvid.engine.protocol.ProtocolManager
+import io.olvid.engine.protocol.protocol_engine.ConcreteProtocol
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -2027,6 +2029,19 @@ class Engine(
         }
     }
 
+    override fun getContactDeviceCapabilities(
+        bytesOwnedIdentity: ByteArray,
+        bytesContactIdentity: ByteArray
+    ): List<ObvDeviceCapabilities>? {
+        try {
+            return identityManager.getContactDevicesCapabilities(Identity.of(bytesOwnedIdentity), Identity.of(bytesContactIdentity))
+                .map { (uid, capabilities) -> ObvDeviceCapabilities(uid.bytes, capabilities) }
+        } catch (e: Exception) {
+            Logger.x(e)
+            return null
+        }
+    }
+
 
     // endregion
     // region ObvGroup
@@ -2480,19 +2495,32 @@ class Engine(
         }
     }
 
-    @Throws(Exception::class)
     override fun abortProtocol(dialog: ObvDialog?) {
-        getSession().use { engineSession ->
-            val userInterfaceDialog: UserInterfaceDialog? =
-                UserInterfaceDialog.get(engineSession, dialog!!.getUuid())
-            val protocolInstanceUid = dialog.getEncodedElements()!!.decodeList()[1].decodeUid()
-            val ownedIdentity = Identity.of(dialog.getBytesOwnedIdentity())
+        val dialog = dialog ?: return
+        runCatching {
+            getSession().use { engineSession ->
+                val userInterfaceDialog: UserInterfaceDialog? = UserInterfaceDialog.get(engineSession, dialog.getUuid())
+                // trust the dialog as persisted by the engine over the copy passed back by the app,
+                // but still abort if it is no longer persisted
+                val sourceDialog = userInterfaceDialog?.getObvDialog() ?: dialog
+                val encodedElements = sourceDialog.getEncodedElements()?.decodeList() ?: return
+                val protocolId = encodedElements.getOrNull(0)?.decodeLong()?.toInt() ?: return
+                val protocolInstanceUid = encodedElements.getOrNull(1)?.decodeUid() ?: return
+                val ownedIdentity = Identity.of(sourceDialog.getBytesOwnedIdentity())
 
-            engineSession.session.startTransaction()
-            userInterfaceDialog!!.delete()
-            protocolManager.abortProtocol(engineSession.session, protocolInstanceUid, ownedIdentity)
-            engineSession.session.commit()
-        }
+                engineSession.session.startTransaction()
+                userInterfaceDialog?.delete()
+                // the protocol is notified and deleted on the protocol step thread
+                protocolManager.requestProtocolAbort(
+                    engineSession.session,
+                    protocolId,
+                    protocolInstanceUid,
+                    ownedIdentity,
+                    ConcreteProtocol.AbortReason.USER_REQUEST
+                )
+                engineSession.session.commit()
+            }
+        }.onFailure { Logger.x(it) }
     }
 
 

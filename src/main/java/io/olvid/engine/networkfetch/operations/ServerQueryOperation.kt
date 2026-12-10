@@ -129,29 +129,19 @@ class ServerQueryOperation(
                                     absoluteOrNotPhotoUrl
                                 )
                             }
-                            val buffer: ByteArray
-                            try {
-                                buffer = ByteArray(photoFile.length().toInt())
-                                if (buffer.size == 0) {
-                                    throw Exception()
-                                }
-                            } catch (e: Exception) {
-                                // unable to find source file. Finish normally so the protocol can finish
-                                Logger.e("PutUserData Error: Unable to open file " + photoFile)
+                            // read to the end of the stream: a SecureFile's length() is its encrypted size
+                            val buffer = runCatching {
+                                photoFile.openInput().use { it.readBytes() }
+                            }.getOrElse { e ->
+                                if (e !is IOException) throw e
+                                null
+                            }
+                            if (buffer == null || buffer.isEmpty()) {
+                                // unable to read source file. Finish normally so the protocol can finish
+                                Logger.e("PutUserData Error: Unable to read file " + photoFile)
                                 serverResponse = null
                                 finished = true
                                 return
-                            }
-                            photoFile.openInput().use { f ->
-                                var bufferFullness = 0
-                                while (bufferFullness < buffer.size) {
-                                    val count =
-                                        f.read(buffer, bufferFullness, buffer.size - bufferFullness)
-                                    if (count < 0) {
-                                        break
-                                    }
-                                    bufferFullness += count
-                                }
                             }
                             val authEnc = Suite.getAuthEnc(putUserDataQuery.dataKey)!!
                             val encryptedPhoto =

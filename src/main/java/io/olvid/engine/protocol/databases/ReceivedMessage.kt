@@ -54,6 +54,16 @@ class ReceivedMessage : ObvDatabase {
     // version (= creation timestamp) of the dialog a dialog-response was answering. 0 means unknown/legacy.
     @JvmField val userDialogVersion: Long
 
+    // a user is waiting for this message to be processed: dialog responses and queued aborts
+    val isUrgent: Boolean
+        get() = userDialogUuid != null || isGenericAbort
+
+    // abort queued on this device by ProtocolManager.requestProtocolAbort. The reception channel check
+    // matters: a remote party chooses the protocolMessageId of the messages it sends
+    val isGenericAbort: Boolean
+        get() = protocolMessageId == ConcreteProtocol.GENERIC_ABORT_MESSAGE_ID
+                && receptionChannelInfo.channelType == ReceptionChannelInfo.LOCAL_TYPE
+
     internal constructor(
         protocolManagerSession: ProtocolManagerSession?,
         toIdentity: Identity,
@@ -187,7 +197,8 @@ class ReceivedMessage : ObvDatabase {
             if (protocolManagerSession?.protocolReceivedMessageProcessorDelegate != null) {
                 protocolManagerSession.protocolReceivedMessageProcessorDelegate.processReceivedMessage(
                     uid,
-                    protocolId
+                    protocolId,
+                    isUrgent
                 )
             }
         }
@@ -212,6 +223,34 @@ class ReceivedMessage : ObvDatabase {
         const val USER_DIALOG_VERSION: String = "user_dialog_version"
 
         // region constructors
+        // see ProtocolManager.requestProtocolAbort
+        @Throws(SQLException::class)
+        fun createGenericAbort(
+            protocolManagerSession: ProtocolManagerSession,
+            ownedIdentity: Identity,
+            protocolId: Int,
+            protocolInstanceUid: UID,
+            reason: ConcreteProtocol.AbortReason,
+            prng: PRNGService
+        ): ReceivedMessage {
+            val receivedMessage = ReceivedMessage(
+                protocolManagerSession,
+                ownedIdentity,
+                arrayOf(Encoded.of(reason.value.toLong())),
+                null,
+                null,
+                protocolInstanceUid,
+                ConcreteProtocol.GENERIC_ABORT_MESSAGE_ID,
+                protocolId,
+                ReceptionChannelInfo.createLocalChannelInfo(),
+                System.currentTimeMillis(),
+                0L,
+                prng
+            )
+            receivedMessage.insert()
+            return receivedMessage
+        }
+
         fun create(
             protocolManagerSession: ProtocolManagerSession,
             message: GenericReceivedProtocolMessage?,

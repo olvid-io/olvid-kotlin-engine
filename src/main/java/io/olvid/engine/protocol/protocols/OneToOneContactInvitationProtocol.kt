@@ -83,6 +83,72 @@ class OneToOneContactInvitationProtocol(
 
     override val finalStateIds: IntArray = intArrayOf(FINISHED_STATE_ID)
 
+    // only Alice's user abort of her invitation is notified: Bob aborting is not a rejection and
+    // should not change Alice's oneToOne status, and other aborts are local cleanups
+    @Throws(Exception::class)
+    override fun onAbort(reason: AbortReason) {
+        if (reason != AbortReason.USER_REQUEST) {
+            return
+        }
+        val state = currentState as? InvitationSentState ?: return
+        notifyInvitationAborted(state.contactIdentity)
+    }
+
+    // tells Bob (if still a contact) and Alice's other devices that Alice aborted her invitation. Used
+    // both by onAbort and by the abort dialog response (AliceAbortsHerInvitationToBobStep)
+    @Throws(Exception::class)
+    internal fun notifyInvitationAborted(contactIdentity: Identity) {
+        val protocolManagerSession = protocolManagerSession!!
+
+        if (protocolManagerSession.identityDelegate!!.isIdentityAContactOfOwnedIdentity(
+                protocolManagerSession.session,
+                ownedIdentity,
+                contactIdentity
+            )
+        ) {
+            try {
+                val coreProtocolMessage = CoreProtocolMessage(
+                    createAllConfirmedObliviousChannelsOrPreKeysInfo(contactIdentity, ownedIdentity),
+                    protocolId,
+                    protocolInstanceUid
+                )
+                val messageToSend: ChannelMessageToSend? =
+                    AbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
+                protocolManagerSession.channelDelegate!!.post(
+                    protocolManagerSession.session,
+                    messageToSend,
+                    prng
+                )
+            } catch (_: NoAcceptableChannelException) {
+                // no channel nor pre-key with Bob: he cannot be notified, still abort locally
+                Logger.i("Unable to notify the contact that a one-to-one invitation was aborted: no channel")
+            }
+        }
+
+        val numberOfOtherDevices =
+            protocolManagerSession.identityDelegate.getOtherDeviceUidsOfOwnedIdentity(
+                protocolManagerSession.session,
+                ownedIdentity
+            )!!.size
+        if (numberOfOtherDevices > 0) {
+            try {
+                val coreProtocolMessage = CoreProtocolMessage(
+                    createAllOwnedConfirmedObliviousChannelsOrPreKeysInfo(ownedIdentity),
+                    protocolId,
+                    protocolInstanceUid
+                )
+                val messageToSend: ChannelMessageToSend? =
+                    PropagateAbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
+                protocolManagerSession.channelDelegate!!.post(
+                    protocolManagerSession.session,
+                    messageToSend,
+                    prng
+                )
+            } catch (_: NoAcceptableChannelException) {
+            }
+        }
+    }
+
 
     class InvitationSentState : ConcreteProtocolState {
         internal val contactIdentity: Identity
@@ -500,7 +566,6 @@ class OneToOneContactInvitationProtocol(
                 AliceInvitesBobStep::class.java,
                 BobProcessesAlicesInvitationStep::class.java,
                 AliceProcessesPropagatedInvitationStep::class.java,
-                AliceAbortsHerInvitationToBobStep::class.java,
                 AliceProcessesUnexpectedBobResponseStep::class.java,
                 AliceInitiatesOneToOneStatusSyncWithAllContactsStep::class.java,
                 AliceInitiatesOneToOneStatusSyncWithOneContactStep::class.java,
@@ -933,30 +998,8 @@ class OneToOneContactInvitationProtocol(
                 return startState
             }
 
-            // only send a response if Bob is still a contact
-            if (protocolManagerSession.identityDelegate!!.isIdentityAContactOfOwnedIdentity(
-                    protocolManagerSession.session,
-                    ownedIdentity,
-                    startState.contactIdentity
-                )
-            ) {
-                run {
-                    // send an abort message to Bob
-                    val coreProtocolMessage = buildCoreProtocolMessage(
-                        createAllConfirmedObliviousChannelsOrPreKeysInfo(
-                            startState.contactIdentity,
-                            ownedIdentity
-                        )
-                    )
-                    val messageToSend: ChannelMessageToSend? =
-                        AbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
-                    protocolManagerSession.channelDelegate!!.post(
-                        protocolManagerSession.session,
-                        messageToSend,
-                        prng
-                    )
-                }
-            }
+            // notify Bob and Alice's other devices
+            (protocol as OneToOneContactInvitationProtocol).notifyInvitationAborted(startState.contactIdentity)
 
             run {
                 // remove the dialog
@@ -974,30 +1017,6 @@ class OneToOneContactInvitationProtocol(
                     messageToSend,
                     prng
                 )
-            }
-
-            run {
-                // Propagate the abort to Alice's other devices
-                val numberOfOtherDevices =
-                    protocolManagerSession.identityDelegate.getOtherDeviceUidsOfOwnedIdentity(
-                        protocolManagerSession.session,
-                        ownedIdentity
-                    )!!.size
-                if (numberOfOtherDevices > 0) {
-                    try {
-                        val coreProtocolMessage = buildCoreProtocolMessage(
-                            createAllOwnedConfirmedObliviousChannelsOrPreKeysInfo(ownedIdentity)
-                        )
-                        val messageToSend: ChannelMessageToSend? =
-                            PropagateAbortMessage(coreProtocolMessage).generateChannelProtocolMessageToSend()
-                        protocolManagerSession.channelDelegate!!.post(
-                            protocolManagerSession.session,
-                            messageToSend,
-                            prng
-                        )
-                    } catch (_: NoAcceptableChannelException) {
-                    }
-                }
             }
 
             return FinishedState()

@@ -21,6 +21,7 @@ package io.olvid.engine.engine.types.sync
 
 import io.olvid.engine.Logger
 import io.olvid.engine.crypto.Suite
+import io.olvid.engine.datatypes.DictionaryKey
 import io.olvid.engine.datatypes.Identity
 import io.olvid.engine.datatypes.Seed
 import io.olvid.engine.datatypes.UID
@@ -36,6 +37,7 @@ import io.olvid.engine.engine.types.sync.ObvSyncAtom.DiscussionIdentifier
 import io.olvid.engine.engine.types.sync.ObvSyncAtom.MessageIdentifier
 import io.olvid.engine.engine.types.sync.ObvSyncAtom.MuteNotification
 import io.olvid.engine.engine.types.sync.ObvSyncAtom.PreferredReaction
+import io.olvid.engine.engine.types.sync.ObvSyncAtom.ThreadFollow
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1407,5 +1409,117 @@ class ObvSyncAtomTest {
     @Test(expected = DecodingException::class)
     fun testOf_customPhotoChange_missingTarget_throws() {
         ObvSyncAtom.of(Encoded.of(arrayOf(Encoded.of(ObvSyncAtom.TYPE_CUSTOM_PHOTO_CHANGE.toLong()))))
+    }
+
+    // ─── Group 15: TYPE_THREAD_FOLLOW_CHANGE ──────────────────────────────────
+
+    @Test fun testTypeConstant_THREAD_FOLLOW_CHANGE_is27() {
+        assertEquals(27, ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE)
+        assertEquals("f", ThreadFollow.FOLLOWED)
+    }
+
+    @Test
+    fun testIsAppSyncItem_threadFollowChange_isTrue() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        assertTrue(ObvSyncAtom.createThreadFollowChange(discId, byteArrayOf(1, 2), true).isAppSyncItem)
+    }
+
+    @Test
+    fun testRoundTrip_threadFollowChange() {
+        val threadIdentifier = byteArrayOf(9, 8, 7, 6)
+        val discId = DiscussionIdentifier(DiscussionIdentifier.GROUP_V2, bytesGroupV2Identifier)
+        for (followed in listOf(false, true)) {
+            val decoded = ObvSyncAtom.of(ObvSyncAtom.createThreadFollowChange(discId, threadIdentifier, followed).encode()!!)
+
+            assertEquals(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE, decoded.syncType)
+            assertEquals(followed, decoded.threadFollow?.followed)
+            assertNull(decoded.integerValue)
+            assertNull(decoded.booleanValue)
+            assertArrayEquals(threadIdentifier, decoded.bytesThreadIdentifier)
+            assertNull(decoded.messageIdentifier)
+            val decodedDiscId = decoded.discussionIdentifiers!!.single()
+            assertEquals(DiscussionIdentifier.GROUP_V2, decodedDiscId.type)
+            assertArrayEquals(bytesGroupV2Identifier, decodedDiscId.bytesDiscussionIdentifier)
+        }
+    }
+
+    @Test
+    fun testEncode_threadFollowChange_layout() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        val encodeds = ObvSyncAtom.createThreadFollowChange(discId, byteArrayOf(5), true).encode()!!.decodeList()
+        assertEquals(4, encodeds.size)
+        assertEquals(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE.toLong(), encodeds[0].decodeLong())
+        assertArrayEquals(bytesContactIdentity, DiscussionIdentifier.of(encodeds[1]).bytesDiscussionIdentifier)
+        assertArrayEquals(byteArrayOf(5), encodeds[2].decodeBytes())
+        val map = encodeds[3].decodeDictionary()
+        assertEquals(1, map.size)
+        assertTrue(map[DictionaryKey(ThreadFollow.FOLLOWED)]!!.decodeBoolean())
+    }
+
+    @Test
+    fun testOf_threadFollowChange_ignoresUnknownDictionaryKeys() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        val settings = HashMap<DictionaryKey, Encoded>().apply {
+            put(DictionaryKey(ThreadFollow.FOLLOWED), Encoded.of(false))
+            put(DictionaryKey("e"), Encoded.of(true))
+            put(DictionaryKey("t"), Encoded.of(1732700000000L))
+        }
+        val decoded = ObvSyncAtom.of(
+            Encoded.of(
+                arrayOf(
+                    Encoded.of(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE.toLong()),
+                    discId.encode()!!,
+                    Encoded.of(byteArrayOf(5)),
+                    Encoded.of(settings),
+                )
+            )
+        )
+        assertFalse(decoded.threadFollow!!.followed)
+        assertArrayEquals(byteArrayOf(5), decoded.bytesThreadIdentifier)
+    }
+
+    @Test(expected = DecodingException::class)
+    fun testOf_threadFollowChange_missingFollowedKey_throws() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        ObvSyncAtom.of(
+            Encoded.of(
+                arrayOf(
+                    Encoded.of(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE.toLong()),
+                    discId.encode()!!,
+                    Encoded.of(byteArrayOf(5)),
+                    Encoded.of(HashMap<DictionaryKey, Encoded>()),
+                )
+            )
+        )
+    }
+
+    @Test(expected = DecodingException::class)
+    fun testOf_threadFollowChange_tooManyElements_throws() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        ObvSyncAtom.of(
+            Encoded.of(
+                arrayOf(
+                    Encoded.of(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE.toLong()),
+                    discId.encode()!!,
+                    Encoded.of(byteArrayOf(1)),
+                    ThreadFollow(true).encode(),
+                    Encoded.of(byteArrayOf(2)),
+                )
+            )
+        )
+    }
+
+    @Test(expected = DecodingException::class)
+    fun testOf_threadFollowChange_missingSettings_throws() {
+        val discId = DiscussionIdentifier(DiscussionIdentifier.CONTACT, bytesContactIdentity)
+        ObvSyncAtom.of(
+            Encoded.of(
+                arrayOf(
+                    Encoded.of(ObvSyncAtom.TYPE_THREAD_FOLLOW_CHANGE.toLong()),
+                    discId.encode()!!,
+                    Encoded.of(byteArrayOf(1)),
+                )
+            )
+        )
     }
 }

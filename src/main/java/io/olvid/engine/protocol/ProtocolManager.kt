@@ -408,10 +408,12 @@ class ProtocolManager(
                         }
                         for (channelCreationProtocolInstance in channelCreationProtocolInstances) {
                             if (channelCreationProtocolInstance == null) continue
-                            abortProtocol(
+                            requestProtocolAbort(
                                 protocolManagerSession.session,
+                                ConcreteProtocol.CHANNEL_CREATION_WITH_CONTACT_DEVICE_PROTOCOL_ID,
                                 channelCreationProtocolInstance.protocolInstanceUid,
-                                ownedIdentity
+                                ownedIdentity,
+                                ConcreteProtocol.AbortReason.CONTACT_DELETED
                             )
                         }
                         protocolManagerSession.session.commit()
@@ -523,16 +525,41 @@ class ProtocolManager(
     }
 
 
+    /**
+     * Queues an abort of a protocol instance, to be processed on the protocol step thread, before any
+     * non-urgent protocol message. When processed, [ConcreteProtocol.onAbort] is called (so the protocol
+     * may notify the other party or the other owned devices), then the instance is deleted with
+     * [deleteProtocolInstance]. The abort is persisted in the transaction of the [session] and queued
+     * when it is committed.
+     *
+     * The [protocolId] is only used to prioritize the abort: the protocol is reconstructed from its
+     * stored instance. If there is no such instance, the pending messages for it are still deleted.
+     */
+    @Throws(Exception::class)
+    fun requestProtocolAbort(
+        session: Session,
+        protocolId: Int,
+        protocolInstanceUid: UID,
+        ownedIdentity: Identity,
+        reason: ConcreteProtocol.AbortReason
+    ) {
+        ReceivedMessage.createGenericAbort(
+            wrapSession(session),
+            ownedIdentity,
+            protocolId,
+            protocolInstanceUid,
+            reason,
+            prng
+        )
+    }
+
     // region Implement ProtocolDelegate
     @Throws(Exception::class)
-    override fun abortProtocol(
+    override fun deleteProtocolInstance(
         session: Session,
         protocolInstanceUid: UID?,
         ownedIdentity: Identity?
     ) {
-        // To improve: execute this on the protocol step execution thread
-        //       move this to the ProtocolReceivedMessageProcessorDelegate API instead (in the ProtocolStepCoordinator)
-        //       do something "protocol specific" to notify other devices that protocol was aborted when necessary.
         val protocolManagerSession = wrapSession(session)
         Logger.w("Aborting Protocol " + protocolInstanceUid)
 
@@ -556,9 +583,7 @@ class ProtocolManager(
             protocolInstanceUid,
             ownedIdentity
         )
-        if (protocolInstance != null) {
-            protocolInstance.delete()
-        }
+        protocolInstance?.delete()
 
         // Delete all remaining ReceivedMessage for this protocol
         for (receivedMessage in ReceivedMessage.getAll(
@@ -571,27 +596,19 @@ class ProtocolManager(
 
 
         // recursively abort child and parent protocols
+        // only recurse into instances that still exist: this is what guarantees termination, as each
+        // call deletes its own instance before recursing
         for (linkToParent in linksToParent) {
-            val parentProtocolInstance: ProtocolInstance? = ProtocolInstance.get(
-            protocolManagerSession,
-            protocolInstanceUid,
-            ownedIdentity
-        )
-            if (parentProtocolInstance != null) {
-                if (linkToParent == null) continue
-            abortProtocol(session, linkToParent.parentProtocolInstanceUid, ownedIdentity)
+            if (linkToParent == null) continue
+            if (ProtocolInstance.get(protocolManagerSession, linkToParent.parentProtocolInstanceUid, ownedIdentity) != null) {
+                deleteProtocolInstance(session, linkToParent.parentProtocolInstanceUid, ownedIdentity)
             }
         }
 
         for (linkToChild in linksToChild) {
-            val childProtocolInstance: ProtocolInstance? = ProtocolInstance.get(
-            protocolManagerSession,
-            protocolInstanceUid,
-            ownedIdentity
-        )
-            if (childProtocolInstance != null) {
-                if (linkToChild == null) continue
-            abortProtocol(session, linkToChild.childProtocolInstanceUid, ownedIdentity)
+            if (linkToChild == null) continue
+            if (ProtocolInstance.get(protocolManagerSession, linkToChild.childProtocolInstanceUid, ownedIdentity) != null) {
+                deleteProtocolInstance(session, linkToChild.childProtocolInstanceUid, ownedIdentity)
             }
         }
     }

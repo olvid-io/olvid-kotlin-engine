@@ -616,14 +616,6 @@ class KeycloakContactAdditionProtocol(
                     true
                 )
 
-                // set recently online
-                protocolManagerSession.identityDelegate.setContactRecentlyOnline(
-                    protocolManagerSession.session,
-                    startState.contactIdentity,
-                    ownedIdentity,
-                    deviceUidsReceivedState.isRecentlyOnline
-                )
-
                 // handle devices and preKeys
                 for (deviceUidAndPreKey in deviceUidsReceivedState.deviceUidsAndPreKeys) {
                     val encodedDeviceUid = deviceUidAndPreKey.get(DictionaryKey("uid"))
@@ -631,12 +623,14 @@ class KeycloakContactAdditionProtocol(
                     if (encodedDeviceUid != null) {
                         val deviceUid = encodedDeviceUid.decodeUid()
                         contactDeviceUidList.add(deviceUid)
-                        val preKeyBlob = PreKeyBlobOnServer.verifySignatureAndDecode(
-                            encodedSignedPreKey!!,
-                            startState.contactIdentity,
-                            deviceUid,
-                            deviceUidsReceivedState.serverTimestamp
-                        )
+                        val preKeyBlob = encodedSignedPreKey?.let {
+                            PreKeyBlobOnServer.verifySignatureAndDecode(
+                                it,
+                                startState.contactIdentity,
+                                deviceUid,
+                                deviceUidsReceivedState.serverTimestamp
+                            )
+                        }
                         protocolManagerSession.identityDelegate.addDeviceForContactIdentity(
                             protocolManagerSession.session,
                             ownedIdentity,
@@ -657,14 +651,6 @@ class KeycloakContactAdditionProtocol(
                     true
                 )
 
-                // set recently online
-                protocolManagerSession.identityDelegate.setContactRecentlyOnline(
-                    protocolManagerSession.session,
-                    startState.contactIdentity,
-                    ownedIdentity,
-                    deviceUidsReceivedState.isRecentlyOnline
-                )
-
                 // no need to add devices, they should be in sync already, but still build the list of contact deviceUid
                 for (deviceUidAndPreKey in deviceUidsReceivedState.deviceUidsAndPreKeys) {
                     val encodedDeviceUid = deviceUidAndPreKey.get(DictionaryKey("uid"))
@@ -673,6 +659,13 @@ class KeycloakContactAdditionProtocol(
                     }
                 }
             }
+
+            protocolManagerSession.identityDelegate.setContactRecentlyOnline(
+                session = protocolManagerSession.session,
+                ownedIdentity = ownedIdentity,
+                contactIdentity = startState.contactIdentity,
+                recentlyOnline = deviceUidsReceivedState.isRecentlyOnline
+            )
 
             val contactDeviceUids = contactDeviceUidList.toTypedArray<UID?>()
 

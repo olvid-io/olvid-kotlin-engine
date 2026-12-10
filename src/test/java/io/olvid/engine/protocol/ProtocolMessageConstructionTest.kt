@@ -78,7 +78,8 @@ class ProtocolMessageConstructionTest {
     }
 
     private val protocolIds =
-        (0..30) + ConcreteProtocol.LEGACY_KEYCLOAK_BINDING_AND_UNBINDING_PROTOCOL_ID
+        (0..30) + ConcreteProtocol.LEGACY_KEYCLOAK_BINDING_AND_UNBINDING_PROTOCOL_ID +
+            ConcreteProtocol.RESUME_WEBCLIENT_SESSION_PROTOCOL_ID
     private val messageIds = 0..63
 
     @Test

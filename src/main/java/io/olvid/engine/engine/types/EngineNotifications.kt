@@ -568,4 +568,19 @@ object EngineNotifications {
         "engine_notification_owned_device_discovery_done"
     const val OWNED_DEVICE_DISCOVERY_DONE_BYTES_OWNED_IDENTITY_KEY: String =
         "bytes_owned_identity" // byte[]
+
+    const val RESUME_WEBCLIENT_SESSION: String =
+        "engine_notification_resume_webclient_session"
+    const val RESUME_WEBCLIENT_SESSION_BYTES_OWNED_IDENTITY_KEY: String =
+        "bytes_owned_identity" // byte[]
+    const val RESUME_WEBCLIENT_SESSION_BYTES_SESSION_IDENTIFIER_KEY: String =
+        "bytes_session_identifier" // byte[]
+    const val RESUME_WEBCLIENT_SESSION_NEW_CONNECTION_IDENTIFIER_KEY: String =
+        "new_connection_identifier" // String
+    const val RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_NAME_KEY: String =
+        "aws_session_cookie_name" // String
+    const val RESUME_WEBCLIENT_SESSION_BYTES_AWS_SESSION_COOKIE_KEY: String =
+        "bytes_aws_session_cookie" // byte[]
+    const val RESUME_WEBCLIENT_SESSION_CONFIRMATION_NUMBER_KEY: String =
+        "confirmation_number" // Long
 }

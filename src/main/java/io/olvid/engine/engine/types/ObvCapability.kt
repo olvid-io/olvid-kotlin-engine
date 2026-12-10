@@ -26,13 +26,20 @@ import java.util.Arrays
 enum class ObvCapability {
     WEBRTC_CONTINUOUS_ICE,
     ONE_TO_ONE_CONTACTS,
-    GROUPS_V2;
+    GROUPS_V2,
+    // These capabilities indicate whether the device supports legacy calls and livekit calls.
+    // - the WEBRTC_CONTINUOUS_ICE is also sent by the Desktop version (which does not support legacy calls) and does not allow to determine whether calls are indeed supported or not
+    // - these two capabilities should be checked at the device level as a single device not supporting CALL_LIVEKIT may give the impression the whole contact does not support livekit.
+    CALL_LEGACY,
+    CALL_LIVEKIT;
 
     override fun toString(): String {
         return when (this) {
             ObvCapability.WEBRTC_CONTINUOUS_ICE -> "webrtc_continuous_ice"
             ObvCapability.ONE_TO_ONE_CONTACTS -> "one_to_one_contacts"
             ObvCapability.GROUPS_V2 -> "groups_v2"
+            ObvCapability.CALL_LEGACY -> "call_legacy"
+            ObvCapability.CALL_LIVEKIT -> "call_livekit"
         }
     }
 
@@ -47,6 +54,8 @@ enum class ObvCapability {
                 "webrtc_continuous_ice" -> return ObvCapability.WEBRTC_CONTINUOUS_ICE
                 "groups_v2" -> return ObvCapability.GROUPS_V2
                 "one_to_one_contacts" -> return ObvCapability.ONE_TO_ONE_CONTACTS
+                "call_legacy" -> return ObvCapability.CALL_LEGACY
+                "call_livekit" -> return ObvCapability.CALL_LIVEKIT
             }
             return null
         }

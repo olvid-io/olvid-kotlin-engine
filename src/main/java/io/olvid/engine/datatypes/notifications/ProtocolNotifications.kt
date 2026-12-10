@@ -53,4 +53,12 @@ object ProtocolNotifications {
 
     const val NOTIFICATION_OWNED_DEVICE_DISCOVERY_DONE = "protocol_manager_notification_owned_device_discovery_done"
     const val NOTIFICATION_OWNED_DEVICE_DISCOVERY_DONE_OWNED_IDENTITY_KEY = "owned_identity" // Identity
+
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION = "protocol_manager_notification_resume_webclient_session"
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_OWNED_IDENTITY_KEY = "owned_identity" // Identity
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_SESSION_IDENTIFIER_KEY = "session_identifier" // byte[]
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_NEW_CONNECTION_IDENTIFIER_KEY = "new_connection_identifier" // String
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_NAME_KEY = "aws_session_cookie_name" // String
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_AWS_SESSION_COOKIE_KEY = "aws_session_cookie" // byte[]
+    const val NOTIFICATION_RESUME_WEBCLIENT_SESSION_CONFIRMATION_NUMBER_KEY = "confirmation_number" // Long
 }

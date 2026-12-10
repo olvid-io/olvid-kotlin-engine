@@ -90,6 +90,7 @@ import io.olvid.engine.engine.types.identities.ObvGroupV2.ObvGroupV2PendingMembe
 import io.olvid.engine.engine.types.identities.ObvIdentity
 import io.olvid.engine.engine.types.identities.ObvKeycloakAuthType.IdBased
 import io.olvid.engine.engine.types.identities.ObvKeycloakAuthType.OpenIdConnect
+import io.olvid.engine.engine.types.identities.ObvKeycloakJws
 import io.olvid.engine.engine.types.identities.ObvKeycloakState
 import io.olvid.engine.engine.types.identities.ObvOwnedDevice
 import io.olvid.engine.engine.types.identities.ObvOwnedDevice.ServerDeviceInfo
@@ -144,7 +145,6 @@ import io.olvid.engine.storage.EngineFileIo
 import org.jose4j.jwk.JsonWebKey
 import org.jose4j.jwt.consumer.InvalidJwtException
 import org.jose4j.jwt.consumer.JwtConsumerBuilder
-import org.jose4j.keys.resolvers.JwksVerificationKeyResolver
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.InvalidKeyException
@@ -1212,19 +1212,7 @@ class IdentityManager(
         if (ownedIdentityObject != null && ownedIdentityObject.isKeycloakManaged) {
             val keycloakServer = ownedIdentityObject.keycloakServer
             if (keycloakServer != null) {
-                val jwksResolver: JwksVerificationKeyResolver
-                val signatureKey = keycloakServer.signatureKey
-                if (signatureKey != null) {
-                    jwksResolver =
-                        JwksVerificationKeyResolver(mutableListOf<JsonWebKey?>(signatureKey))
-                } else {
-                    val jwks = keycloakServer.jwks
-                    jwksResolver = JwksVerificationKeyResolver(jwks.getJsonWebKeys())
-                }
-                val jwtConsumer = JwtConsumerBuilder()
-                    .setExpectedAudience(false)
-                    .setVerificationKeyResolver(jwksResolver)
-                    .build()
+                val jwtConsumer = keycloakServer.jwtConsumer(ObvKeycloakJws.TYPE_REVOCATION)
 
                 for (signedRevocation in signedRevocations!!) {
                     try {
@@ -1376,19 +1364,7 @@ class IdentityManager(
                 OwnedIdentity.get(wrapSession(session), ownedIdentity) ?: return null
             val keycloakServer = ownedIdentityObject.keycloakServer ?: return null
 
-            val jwksResolver: JwksVerificationKeyResolver
-            val signatureKey = keycloakServer.signatureKey
-            if (signatureKey != null) {
-                jwksResolver = JwksVerificationKeyResolver(mutableListOf<JsonWebKey?>(signatureKey))
-            } else {
-                val jwks = keycloakServer.jwks
-                jwksResolver = JwksVerificationKeyResolver(jwks.jsonWebKeys)
-            }
-            val jwtConsumer = JwtConsumerBuilder()
-                .setExpectedAudience(false)
-                .setVerificationKeyResolver(jwksResolver)
-                .build()
-
+            val jwtConsumer = keycloakServer.jwtConsumer(ObvKeycloakJws.TYPE_USER_DETAILS)
 
             val context = jwtConsumer.process(signature)
             if (context.jwtClaims != null) {
@@ -1441,10 +1417,16 @@ class IdentityManager(
     }
 
 
+    private fun KeycloakServer.jwtConsumer(expectedType: String) =
+        ObvKeycloakJws.verifyingConsumer(verificationKeys(), expectedType)
+
+    private fun KeycloakServer.verificationKeys() = ObvKeycloakJws.verificationKeys(jwks, signatureKey)
+
     override fun verifyKeycloakSignature(
         session: Session,
         ownedIdentity: Identity?,
-        signature: String?
+        signature: String?,
+        expectedType: String
     ): String? {
         try {
             val ownedIdentityObject: OwnedIdentity? =
@@ -1452,20 +1434,7 @@ class IdentityManager(
             if (ownedIdentityObject == null || !ownedIdentityObject.isKeycloakManaged) {
                 return null
             }
-            val keycloakServer = ownedIdentityObject.keycloakServer
-
-            val jwksResolver: JwksVerificationKeyResolver
-            val signatureKey = keycloakServer!!.signatureKey
-            if (signatureKey != null) {
-                jwksResolver = JwksVerificationKeyResolver(mutableListOf<JsonWebKey?>(signatureKey))
-            } else {
-                val jwks = keycloakServer.jwks
-                jwksResolver = JwksVerificationKeyResolver(jwks.getJsonWebKeys())
-            }
-            val jwtConsumer = JwtConsumerBuilder()
-                .setExpectedAudience(false)
-                .setVerificationKeyResolver(jwksResolver)
-                .build()
+            val jwtConsumer = ownedIdentityObject.keycloakServer!!.jwtConsumer(expectedType)
 
             val context = jwtConsumer.process(signature)
             if (context.getJwtClaims() != null) {
@@ -1825,27 +1794,21 @@ class IdentityManager(
             Logger.e("Called updateKeycloakGroups for an identity that is not keycloak managed")
             throw Exception()
         }
-        val keycloakServer = ownedIdentityObject.keycloakServer
+        val keycloakServer = ownedIdentityObject.keycloakServer!!
 
-        val jwksResolver: JwksVerificationKeyResolver
-        val signatureKey = keycloakServer!!.signatureKey
-        if (signatureKey != null) {
-            jwksResolver = JwksVerificationKeyResolver(mutableListOf<JsonWebKey?>(signatureKey))
-        } else {
-            val jwks = keycloakServer.jwks
-            jwksResolver = JwksVerificationKeyResolver(jwks.getJsonWebKeys())
-        }
-        val jwtConsumer = JwtConsumerBuilder()
-            .setExpectedAudience(false)
-            .setVerificationKeyResolver(jwksResolver)
-            .build()
-
+        val verificationKeys = keycloakServer.verificationKeys()
+        val groupDeletionConsumer =
+            ObvKeycloakJws.verifyingConsumer(verificationKeys, ObvKeycloakJws.TYPE_GROUP_DELETION)
+        val groupKickConsumer =
+            ObvKeycloakJws.verifyingConsumer(verificationKeys, ObvKeycloakJws.TYPE_GROUP_KICK)
+        val groupBlobConsumer =
+            ObvKeycloakJws.verifyingConsumer(verificationKeys, ObvKeycloakJws.TYPE_GROUP_BLOB)
 
         // first process group deletions
         if (signedGroupDeletions != null) {
             for (signedGroupDeletion in signedGroupDeletions) {
                 try {
-                    val claims = jwtConsumer.processToClaims(signedGroupDeletion)
+                    val claims = groupDeletionConsumer.processToClaims(signedGroupDeletion)
                     if (claims == null) {
                         // invalid signature --> ignore it
                         continue
@@ -1891,7 +1854,7 @@ class IdentityManager(
         if (signedGroupKicks != null) {
             for (signedGroupKick in signedGroupKicks) {
                 try {
-                    val claims = jwtConsumer.processToClaims(signedGroupKick)
+                    val claims = groupKickConsumer.processToClaims(signedGroupKick)
                     if (claims == null) {
                         // invalid signature --> ignore it
                         continue
@@ -1943,7 +1906,7 @@ class IdentityManager(
         if (signedGroupBlobs != null) {
             for (signedGroupBlob in signedGroupBlobs) {
                 try {
-                    val claims = jwtConsumer.processToClaims(signedGroupBlob)
+                    val claims = groupBlobConsumer.processToClaims(signedGroupBlob)
                     if (claims == null) {
                         // invalid signature --> ignore it
                         continue
@@ -3120,10 +3083,10 @@ class IdentityManager(
         ownedIdentity: Identity?,
         contactIdentity: Identity?
     ) {
-        val contactDevices: Array<ContactDevice?> =
+        val contactDevices: Array<ContactDevice> =
             ContactDevice.getAll(wrapSession(session), contactIdentity!!, ownedIdentity!!)
         for (contactDevice in contactDevices) {
-            contactDevice!!.delete()
+            contactDevice.delete()
         }
     }
 
@@ -3133,11 +3096,11 @@ class IdentityManager(
         contactIdentity: Identity?
     ): Array<UID?> {
         try {
-            val contactDevices: Array<ContactDevice?> =
+            val contactDevices: Array<ContactDevice> =
                 ContactDevice.getAll(wrapSession(session), contactIdentity!!, ownedIdentity!!)
             val uids = arrayOfNulls<UID>(contactDevices.size)
             for (i in contactDevices.indices) {
-                uids[i] = contactDevices[i]!!.uid
+                uids[i] = contactDevices[i].uid
             }
             return uids
         } catch (e: SQLException) {
@@ -3152,17 +3115,17 @@ class IdentityManager(
         contactIdentity: Identity?
     ): MutableList<UidAndPreKey?> {
         try {
-            val uids: MutableList<UidAndPreKey?> = ArrayList<UidAndPreKey?>()
-            val contactDevices: Array<ContactDevice?> =
+            val uids: MutableList<UidAndPreKey?> = ArrayList()
+            val contactDevices: Array<ContactDevice> =
                 ContactDevice.getAll(wrapSession(session), contactIdentity!!, ownedIdentity!!)
             for (contactDevice in contactDevices) {
-                uids.add(UidAndPreKey(contactDevice!!.uid, contactDevice.preKey))
+                uids.add(UidAndPreKey(contactDevice.uid, contactDevice.preKey))
             }
             return uids
         } catch (e: SQLException) {
             Logger.x(e)
         }
-        return mutableListOf<UidAndPreKey?>()
+        return mutableListOf()
     }
 
     @Throws(SQLException::class)
@@ -3234,16 +3197,27 @@ class IdentityManager(
     }
 
     @Throws(SQLException::class)
+    override fun getContactDevicesCapabilities(
+        ownedIdentity: Identity,
+        contactIdentity: Identity
+    ): List<Pair<UID, List<ObvCapability>?>> {
+        getSession().use { identityManagerSession ->
+            return ContactDevice.getAll(identityManagerSession, contactIdentity, ownedIdentity)
+                .map { it.uid to it.deviceCapabilities?.toList() }
+        }
+    }
+
+    @Throws(SQLException::class)
     private fun getContactCapabilities(
         identityManagerSession: IdentityManagerSession?,
         ownedIdentity: Identity,
         contactIdentity: Identity
     ): MutableList<ObvCapability> {
-        val contactDevices: Array<ContactDevice?> =
+        val contactDevices: Array<ContactDevice> =
             ContactDevice.getAll(identityManagerSession!!, contactIdentity, ownedIdentity)
         var contactCapabilities: HashSet<ObvCapability>? = null
         for (contactDevice in contactDevices) {
-            val deviceCapabilities = contactDevice!!.deviceCapabilities ?: continue
+            val deviceCapabilities = contactDevice.deviceCapabilities ?: continue
             if (deviceCapabilities.isEmpty()) {
                 return ArrayList()
             }
